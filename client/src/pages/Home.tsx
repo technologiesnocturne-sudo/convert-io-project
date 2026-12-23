@@ -40,13 +40,6 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Drawer,
   DrawerContent,
   DrawerDescription,
@@ -87,14 +80,14 @@ import {
 } from "@/lib/formats";
 
 type UploadItem = { id: string; file: File; category: Category; sourceFormat: string };
-type ItemStatus = "idle" | "converting" | "ready" | "queued" | "failed";
+type OutputStatus = "ready" | "queued" | "failed";
 type OutputItem = {
   id: string;
   name: string;
   size: number;
   url?: string;
   blob?: Blob;
-  status: Exclude<ItemStatus, "idle" | "converting">;
+  status: OutputStatus;
   sourceName: string;
   targetFormat: string;
   reason?: string;
@@ -143,9 +136,9 @@ function truncateMiddle(name: string, max = 34): string {
   const ext = dot > 0 ? name.slice(dot) : "";
   const stem = dot > 0 ? name.slice(0, dot) : name;
   const keep = Math.max(8, max - ext.length - 1);
-  const head = Math.ceil(keep * 0.62);
-  const tail = keep - head;
-  return `${stem.slice(0, head)}…${tail ? stem.slice(-tail) : ""}${ext}`;
+  const head = Math.min(stem.length, Math.ceil(keep * 0.62));
+  const tail = Math.min(stem.length - head, keep - head);
+  return `${stem.slice(0, head)}…${tail > 0 ? stem.slice(-tail) : ""}${ext}`;
 }
 
 async function decodeImage(file: File) {
@@ -248,6 +241,7 @@ function FormatPicker({
       type="button"
       variant="outline"
       role="combobox"
+      onClick={() => !disabled && setOpen((value) => !value)}
       aria-expanded={open}
       aria-label={`Output format for ${item.file.name}: ${value}. ${current.availability === "available" ? engineLabel(current.engine) : `${engineLabel(current.engine)} — queued`}`}
       disabled={disabled}
@@ -309,6 +303,8 @@ export default function Home() {
   const [activeSection, setActiveSection] = useState("convert");
   const [zipping, setZipping] = useState(false);
   const [zipNotice, setZipNotice] = useState<string | null>(null);
+  const [batchSize, setBatchSize] = useState(0);
+  const [presetValue, setPresetValue] = useState<string>("");
 
   const imageTargetsInBatch = uploads.some((item) => item.category === "images" && lossyFormats.includes(targetFor(item, targetFormats)));
   const step = outputs.length ? 3 : uploads.length ? 2 : 1;
@@ -317,8 +313,10 @@ export default function Home() {
 
   outputsRef.current = outputs;
   useEffect(() => () => outputsRef.current.forEach((output) => output.url && URL.revokeObjectURL(output.url)), []);
+  const prevOutputsLength = useRef(0);
   useEffect(() => {
-    if (outputs.length) resultsRef.current?.focus();
+    if (prevOutputsLength.current === 0 && outputs.length > 0) resultsRef.current?.focus();
+    prevOutputsLength.current = outputs.length;
   }, [outputs.length]);
   useEffect(() => {
     const sections = navItems.map((item) => document.getElementById(item.id)).filter((node): node is HTMLElement => Boolean(node));
@@ -342,19 +340,33 @@ export default function Home() {
     const incoming = Array.from(fileList);
     const sized = incoming.filter((file) => file.size <= MAX_BYTES);
     const oversize = incoming.length - sized.length;
-    const room = Math.max(0, MAX_FILES - uploads.length);
-    const accepted = sized.slice(0, room);
-    const overflow = sized.length - accepted.length;
-    const next = accepted.map((file) => ({ id: `${file.name}-${file.lastModified}-${crypto.randomUUID()}`, file, category: detectCategory(file), sourceFormat: extensionOf(file.name) }));
-    if (next.length) {
-      setUploads((current) => [...current, ...next]);
-      setTargetFormats((current) => ({ ...current, ...Object.fromEntries(next.map((item) => [item.id, defaultTarget(item.category, item.sourceFormat)])) }));
-      releaseOutputs();
-      setOutputs([]);
-      setOpenedOutputIds({});
+    // Room is derived from the latest uploads via a functional update so
+    // rapid successive adds cannot exceed MAX_FILES (no stale closure).
+    // IDs/targets are computed up front; the updater only slices.
+    const candidates = sized.map((file) => ({ id: `${file.name}-${file.lastModified}-${crypto.randomUUID()}`, file, category: detectCategory(file), sourceFormat: extensionOf(file.name) }));
+    let overflow = 0;
+    let acceptedCount = 0;
+    setUploads((current) => {
+      const room = Math.max(0, MAX_FILES - current.length);
+      const accepted = candidates.slice(0, room);
+      overflow = candidates.length - accepted.length;
+      acceptedCount = accepted.length;
+      return accepted.length ? [...current, ...accepted] : current;
+    });
+    if (candidates.length) {
+      setTargetFormats((prev) => {
+        const merged = { ...prev };
+        for (const item of candidates) {
+          if (!(item.id in merged)) merged[item.id] = defaultTarget(item.category, item.sourceFormat);
+        }
+        return merged;
+      });
+      // Appending must not invalidate already-converted results for
+      // untouched files; only progress/zip feedback resets.
       setProgress(0);
       setZipNotice(null);
     }
+    void acceptedCount;
     const problems = [
       oversize ? `${plural(oversize, "file")} over 100 MB ${oversize === 1 ? "was" : "were"} skipped.` : "",
       overflow ? `Only ${MAX_FILES} files fit in one batch, so ${plural(overflow, "file")} ${overflow === 1 ? "was" : "were"} left out.` : "",
@@ -389,6 +401,8 @@ export default function Home() {
 
   const removeUpload = (id: string) => {
     const hadFocus = document.activeElement === rowRefs.current.get(id);
+    outputsRef.current.filter((output) => output.id === id).forEach((output) => output.url && URL.revokeObjectURL(output.url));
+    setOutputs((current) => current.filter((output) => output.id !== id));
     setUploads((current) => current.filter((item) => item.id !== id));
     setTargetFormats((current) => {
       const next = { ...current };
@@ -460,7 +474,9 @@ export default function Home() {
     const batch = onlyId ? uploads.filter((item) => item.id === onlyId) : uploads;
     if (!batch.length) return;
     if (!onlyId) releaseOutputs();
+    else outputsRef.current.filter((output) => output.id === onlyId).forEach((output) => output.url && URL.revokeObjectURL(output.url));
     setIsConverting(true);
+    setBatchSize(batch.length);
     setOutputs((current) => (onlyId ? current.filter((output) => output.id !== onlyId) : []));
     setNotice(null);
     setZipNotice(null);
@@ -608,17 +624,6 @@ export default function Home() {
         </ol>
 
         <Card className="workspace-card">
-          <SpotlightCard
-            theme="light"
-            spotlightColor="var(--lime)"
-            intensity={0.35}
-            spotlightSize={260}
-            softness={0.85}
-            borderGlow={0.7}
-            proximity={0}
-            className="spotlight-shell !rounded-none !p-0 !shadow-none"
-            style={{ background: "transparent", boxShadow: "none" }}
-          >
             <CardHeader className="workspace-card__header !p-0">
               <CardTitle><h2 className="contents">What would you like to convert?</h2></CardTitle>
               <span className="workspace-count" aria-live="polite">{uploads.length ? `${plural(uploads.length, "file")} selected` : `Up to ${MAX_FILES} files`}</span>
@@ -626,6 +631,17 @@ export default function Home() {
             <CardDescription className="sr-only">Upload up to {MAX_FILES} files, choose an output format beside each one, convert, and download.</CardDescription>
 
             <CardContent className="!p-0">
+              <SpotlightCard
+                theme="light"
+                spotlightColor="var(--lime)"
+                intensity={0.35}
+                spotlightSize={260}
+                softness={0.85}
+                borderGlow={0.7}
+                proximity={0}
+                className="spotlight-shell !p-0 !shadow-none"
+                style={{ background: "transparent", boxShadow: "none" }}
+              >
               <div className={`drop-zone ${isDragging ? "is-dragging" : ""} ${uploads.length ? "has-files" : ""}`} aria-busy={isConverting} onDragOver={(event) => { event.preventDefault(); if (!isConverting) setIsDragging(true); }} onDragLeave={handleDragLeave} onDrop={handleDrop}>
                 <input ref={inputRef} type="file" multiple onChange={handleInput} className="sr-only" tabIndex={-1} aria-hidden="true" />
                 {uploads.length === 0 ? (
@@ -688,6 +704,7 @@ export default function Home() {
                   </ul>
                 )}
               </div>
+              </SpotlightCard>
 
               <FieldGroup className="conversion-options !gap-0">
                 <Field>
@@ -696,8 +713,12 @@ export default function Home() {
                   <div className="format-actions">
                     <span className="format-actions__label" id="preset-label">Apply to compatible files</span>
                     <Select
+                      value={presetValue || undefined}
                       disabled={!uploads.length || isConverting}
-                      onValueChange={(format) => format && applyFormatToAll(format)}
+                      onValueChange={(format) => {
+                        if (format) applyFormatToAll(format);
+                        setPresetValue("");
+                      }}
                     >
                       <SelectTrigger aria-labelledby="preset-label" aria-label="Apply one output format to compatible files" className="w-[190px]">
                         <SelectValue placeholder="Choose preset…" />
@@ -712,9 +733,9 @@ export default function Home() {
                   </div>
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="quality">Image quality</FieldLabel>
+                  <FieldLabel id="quality-label">Image quality</FieldLabel>
                   <ToggleGroup
-                    id="quality"
+                    aria-labelledby="quality-label"
                     type="single"
                     value={quality}
                     onValueChange={(value) => value && setQuality(value as Quality)}
@@ -737,7 +758,7 @@ export default function Home() {
                     <b>{progress}%</b>
                   </div>
                   <Progress value={progress} aria-label="Conversion progress" className="mt-3" />
-                  <p>{plural(Math.round((progress / 100) * uploads.length), "file")} of {uploads.length} done</p>
+                  <p>{plural(Math.round((progress / 100) * batchSize), "file")} of {batchSize} done</p>
                 </div>
               )}
             </CardContent>
@@ -749,7 +770,6 @@ export default function Home() {
                 {isConverting ? <Spinner data-icon="inline-end" aria-hidden="true" /> : <ArrowRight data-icon="inline-end" aria-hidden="true" />}
               </Button>
             </CardFooter>
-          </SpotlightCard>
         </Card>
 
         {notice && (

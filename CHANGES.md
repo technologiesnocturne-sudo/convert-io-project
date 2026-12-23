@@ -54,3 +54,25 @@
 - Server conversion worker, multipart upload endpoint, server-side
   validation/cleanup/authenticated downloads (see architecture.md).
 - Conversion beyond browser JPG/JPEG/PNG/WEBP + same-format copies.
+
+## 2026-12-23 — Code review fixes (post-integration)
+
+Reviewed commit 934ee38 and fixed:
+
+- Mobile format picker trigger now opens the bottom-sheet Drawer
+  (previously inert on mobile — controlled `open` was never set).
+- `addFiles` computes batch room via functional update (no stale
+  `uploads` closure can exceed the 10-file cap) and no longer clears
+  existing conversion results when appending files.
+- Single-file retry revokes the replaced output's object URL;
+  removing a file also drops and revokes its output.
+- Progress text uses the actual batch size (correct during retries).
+- Preset format Select is controlled and resets, so re-selecting the
+  same preset fires again.
+- Results focus only on first appearance (no focus theft on retry).
+- SpotlightCard scoped to the upload zone only (design.md §10G),
+  not the whole workspace card.
+- Removed unused Dialog imports; invalid `htmlFor` on ToggleGroup
+  replaced with `aria-labelledby`; `truncateMiddle` tail guard.
+- Verified: `pnpm check`, `pnpm test` (14/14), `pnpm build`, and
+  desktop/mobile renders at 1440×900 and 390×844.
