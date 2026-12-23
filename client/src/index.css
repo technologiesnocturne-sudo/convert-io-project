@@ -3,6 +3,62 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ───────────── shadcn semantic tokens (Liquid Archive) ───────────── */
+/* The installed shadcn/ui components (new-york, Radix) read semantic
+   tokens. They were unstyled because none were defined; map them onto
+   the incumbent Liquid Archive palette above (graphite/paper/lime)
+   rather than introducing a second palette. Values are hex so the
+   token bridge works with Tailwind v4 color utilities. */
+:root {
+  --background: #f4f5ef;
+  --foreground: #101310;
+  --card: #ffffff;
+  --card-foreground: #101310;
+  --popover: #ffffff;
+  --popover-foreground: #101310;
+  --primary: #c7ff4a;
+  --primary-foreground: #101310;
+  --secondary: #eef1eb;
+  --secondary-foreground: #101310;
+  --muted-token: #eef1eb;
+  --muted-foreground: #5d665c;
+  --accent: #f0f8dc;
+  --accent-foreground: #101310;
+  --destructive: #a24c42;
+  --destructive-foreground: #ffffff;
+  --border: #dde2d8;
+  --input: #7c8798;
+  --ring: #4f6e14;
+  --radius: 6px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted-token);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-mono);
+}
+
 /* ───────────── Tokens ───────────── */
 :root {
   --ink: #101310;
@@ -215,6 +271,18 @@ input, select { caret-color: var(--lime-ink); }
 .convert-footer { min-height: 90px; display: flex; align-items: center; justify-content: space-between; gap: 22px; border-top: 1px solid var(--line); color: var(--muted); font: 11px var(--font-mono); }
 .convert-footer .convert-logo { color: var(--ink); font: 600 17px var(--font-ui); }
 .footer-lime { color: var(--lime-ink); }
+
+/* ───────────── shadcn workspace bridge ───────────── */
+/* Layout/typography only — component colors come from the semantic
+   tokens above, never raw overrides on shadcn primitives. */
+.workspace-card__header h2 { font-family: var(--font-ui); }
+.file-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.file-row__status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font: 500 11px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; }
+.result-row__status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.batch-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.spotlight-shell { --spotlight-card-surface: var(--panel); --spotlight-card-border: var(--line); --spotlight-card-shadow: var(--shadow); border-radius: var(--radius-panel); }
+.convert-button[data-shadcn] { min-height: 44px; }
+.header-signin[data-shadcn] { min-height: 40px; }
 
 /* ───────────── Login ───────────── */
 .login-shell { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, .92fr) 1.08fr; background: var(--paper); color: var(--ink); }

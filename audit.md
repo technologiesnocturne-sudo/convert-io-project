@@ -39,3 +39,22 @@
 3. Replace the process-local limiter with a shared store when deploying multiple instances.
 4. Run end-to-end and real-device responsive tests, including mobile download behavior.
 5. Remove or justify unused starter helpers and components.
+
+## 2026-12-23 addendum — UI integration pass
+
+- `pnpm check`: passed. `pnpm test`: passed (registry tests added).
+  `pnpm build`: passed (see CHANGES.md).
+- Findings fixed: shadcn semantic tokens were undefined (53 components
+  unstyled); catalog claimed 312 formats vs 144 unique in the registry;
+  non-image conversions had no failed state or retry path.
+- `npx fallow`: still not run in this pass.
+
+| Area | Score | Rationale |
+|---|---:|---|
+| Code health | 76/100 | Registry extracted and typed; Home still large; starter dead code remains. |
+| Security | 78/100 | Unchanged server posture; no upload endpoint exists yet. |
+| Performance | 70/100 | Spotlight gated to fine pointers; canvas work unchanged. |
+| UX/UI | 86/100 | shadcn composition, real per-file states, ZIP download, honest counts. |
+| Mobile responsiveness | 82/100 | Bottom-sheet format picker; real-device testing still pending. |
+| Conversion reliability | 48/100 | Unchanged: browser image subset only; worker still required. |
+| Production readiness | 67/100 | Unchanged blockers: worker, upload validation, e2e/device tests. |

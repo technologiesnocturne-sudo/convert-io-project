@@ -3,7 +3,6 @@ import {
   ArrowDownToLine,
   ArrowRight,
   Check,
-  ChevronDown,
   Clock3,
   FileArchive,
   FileAudio2,
@@ -17,84 +16,107 @@ import {
   LogIn,
   Menu,
   Plus,
+  RotateCcw,
   ShieldCheck,
   UploadCloud,
   X,
 } from "lucide-react";
 import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
+import JSZip from "jszip";
 import Logo from "@/components/Logo";
+import SpotlightCard from "@/components/SpotlightCard";
+import StatusMark from "@/components/StatusMark";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Progress } from "@/components/ui/progress";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useIsMobile } from "@/hooks/useMobile";
+import {
+  baseNameOf,
+  BROWSER_IMAGE_OUTPUTS,
+  BROWSER_SUPPORTED_FORMATS,
+  CATALOG_FORMATS,
+  CATEGORIES,
+  categoryMeta,
+  detectCategory,
+  defaultTarget,
+  engineLabel,
+  extensionOf,
+  formatEntry,
+  IMAGE_MIME,
+  type Category,
+  type CategoryMeta,
+} from "@/lib/formats";
 
-type Category = "images" | "documents" | "audio" | "video" | "spreadsheets" | "archives" | "fonts" | "ebooks";
 type UploadItem = { id: string; file: File; category: Category; sourceFormat: string };
-type OutputItem = { id: string; name: string; size: number; url?: string; status: "ready" | "queued" | "failed"; sourceName: string; targetFormat: string; reason?: string };
+type ItemStatus = "idle" | "converting" | "ready" | "queued" | "failed";
+type OutputItem = {
+  id: string;
+  name: string;
+  size: number;
+  url?: string;
+  blob?: Blob;
+  status: Exclude<ItemStatus, "idle" | "converting">;
+  sourceName: string;
+  targetFormat: string;
+  reason?: string;
+};
 type Notice = { tone: "info" | "warn"; text: string };
 type Quality = "high" | "balanced" | "small";
-type CategoryMeta = { label: string; formats: string[]; icon: typeof FileImage; description: string };
 
 const MAX_FILES = 10;
 const MAX_BYTES = 100 * 1024 * 1024;
 const MIN_PROGRESS_MS = 350;
-const CATALOG_FORMAT_COUNT = 312;
 
-const categoryMeta: Record<Category, CategoryMeta> = {
-  images: {
-    label: "Images",
-    formats: ["JPG", "JPEG", "PNG", "APNG", "WEBP", "SVG", "GIF", "TIFF", "TIF", "AVIF", "HEIC", "HEIF", "BMP", "ICO", "PSD", "TGA", "DDS", "RAW", "CR2", "NEF", "ORF"],
-    icon: FileImage,
-    description: "Raster and vector image formats, including SVG, TIFF, AVIF, and GIF.",
-  },
-  documents: {
-    label: "Documents",
-    formats: ["PDF", "DOCX", "DOC", "ODT", "RTF", "TXT", "MD", "HTML", "HTM", "XML", "JSON", "YAML", "YML", "TEX", "LOG", "SRT", "VTT"],
-    icon: FileText,
-    description: "Office, markup, plain-text, subtitle, and structured text files.",
-  },
-  audio: {
-    label: "Audio",
-    formats: ["MP3", "WAV", "AAC", "FLAC", "OGG", "M4A", "AIFF", "AIF", "APE", "ALAC", "AMR", "OPUS", "WMA", "MIDI", "MID", "AC3", "DTS", "MKA", "MP2", "AU", "SND", "RA", "RAM", "GSM", "VOC", "WV"],
-    icon: FileAudio2,
-    description: "Lossy, lossless, voice, music, and legacy audio containers.",
-  },
-  video: {
-    label: "Video",
-    formats: ["MP4", "MOV", "AVI", "MKV", "WEBM", "WMV", "FLV", "M4V", "MPEG", "MPG", "M2V", "3GP", "3G2", "TS", "MTS", "M2TS", "VOB", "OGV", "OGM", "F4V", "ASF", "MXF", "DIVX", "XVID", "RM", "RMVB"],
-    icon: FileVideo2,
-    description: "Web, mobile, camera, broadcast, and legacy video containers.",
-  },
-  spreadsheets: {
-    label: "Spreadsheets",
-    formats: ["XLSX", "XLS", "CSV", "ODS", "TSV", "XML", "JSON", "NUMBERS", "DBF", "DIF", "SLK", "WK1"],
-    icon: FileSpreadsheet,
-    description: "Tables and workbook formats for analysis and reporting.",
-  },
-  archives: {
-    label: "Archives",
-    formats: ["ZIP", "RAR", "7Z", "TAR", "GZ", "BZ2", "XZ", "Z", "LZ", "LZ4", "ZST", "CAB", "ISO", "DMG", "ARJ", "CPIO", "JAR", "WAR", "CBZ", "CBR", "TGZ"],
-    icon: FileArchive,
-    description: "Compressed folders, disk images, package, and comic archives.",
-  },
-  fonts: {
-    label: "Fonts",
-    formats: ["TTF", "OTF", "WOFF", "WOFF2", "EOT", "SVG", "TTC", "DFONT", "FNT", "PFA", "PFB", "PS", "BDF", "SFD"],
-    icon: FileType2,
-    description: "Desktop, web, bitmap, and legacy font files.",
-  },
-  ebooks: {
-    label: "Ebooks",
-    formats: ["EPUB", "MOBI", "AZW", "AZW3", "PDF", "FB2", "CBZ", "CBR", "LIT", "LRF", "PDB", "PRC", "DJVU", "HTML"],
-    icon: FileText,
-    description: "Reader-friendly book and comic formats.",
-  },
+const categoryIcon: Record<Category, typeof FileImage> = {
+  images: FileImage,
+  documents: FileText,
+  audio: FileAudio2,
+  video: FileVideo2,
+  spreadsheets: FileSpreadsheet,
+  archives: FileArchive,
+  fonts: FileType2,
+  ebooks: FileText,
 };
 
-const imageMime: Record<string, string> = {
-  JPG: "image/jpeg",
-  JPEG: "image/jpeg",
-  PNG: "image/png",
-  WEBP: "image/webp",
-};
-const imageInputs = new Set(["JPG", "JPEG", "PNG", "APNG", "WEBP", "SVG", "GIF", "TIFF", "TIF", "AVIF", "HEIC", "HEIF", "BMP", "ICO", "PSD", "TGA", "DDS", "RAW", "CR2", "NEF", "ORF"]);
 const lossyFormats = ["JPG", "JPEG", "WEBP"];
 const qualityValue: Record<Quality, number> = { high: 0.92, balanced: 0.78, small: 0.6 };
 const qualityLabel: Record<Quality, string> = { high: "High", balanced: "Balanced", small: "Smallest file" };
@@ -103,14 +125,6 @@ const navItems = [
   { id: "formats", label: "Formats" },
   { id: "how-it-works", label: "How it works" },
 ];
-
-function extension(fileName: string) {
-  return fileName.includes(".") ? fileName.split(".").pop()!.toUpperCase() : "FILE";
-}
-
-function baseName(fileName: string) {
-  return fileName.replace(/\.[^/.]+$/, "");
-}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -122,26 +136,16 @@ function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-function detectCategory(file: File): Category {
-  const ext = extension(file.name).toLowerCase();
-  if (file.type.startsWith("image/") || imageInputs.has(ext.toUpperCase())) return "images";
-  if (file.type.startsWith("audio/") || categoryMeta.audio.formats.some((format) => format.toLowerCase() === ext)) return "audio";
-  if (file.type.startsWith("video/") || categoryMeta.video.formats.some((format) => format.toLowerCase() === ext)) return "video";
-  if (categoryMeta.spreadsheets.formats.some((format) => format.toLowerCase() === ext)) return "spreadsheets";
-  if (categoryMeta.archives.formats.some((format) => format.toLowerCase() === ext)) return "archives";
-  if (categoryMeta.fonts.formats.some((format) => format.toLowerCase() === ext)) return "fonts";
-  if (categoryMeta.ebooks.formats.some((format) => format.toLowerCase() === ext)) return "ebooks";
-  return "documents";
-}
-
-function defaultTarget(category: Category, sourceFormat?: string) {
-  const formats = categoryMeta[category].formats;
-  if (category === "images" && sourceFormat !== "WEBP") return "WEBP";
-  return formats.find((format) => format !== sourceFormat) ?? formats[0];
-}
-
-function targetFor(item: UploadItem, targets: Record<string, string>) {
-  return targets[item.id] ?? defaultTarget(item.category, item.sourceFormat);
+/** Middle-truncate long names so the extension stays visible (design.md §8). */
+function truncateMiddle(name: string, max = 34): string {
+  if (name.length <= max) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot) : "";
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const keep = Math.max(8, max - ext.length - 1);
+  const head = Math.ceil(keep * 0.62);
+  const tail = keep - head;
+  return `${stem.slice(0, head)}…${tail ? stem.slice(-tail) : ""}${ext}`;
 }
 
 async function decodeImage(file: File) {
@@ -170,7 +174,7 @@ async function convertImage(file: File, target: string, quality: number) {
     canvas.height = image.height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas is unavailable");
-    const mime = imageMime[target] || "image/png";
+    const mime = IMAGE_MIME[target] || "image/png";
     if (mime === "image/jpeg") {
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, canvas.width, canvas.height);
@@ -184,26 +188,132 @@ async function convertImage(file: File, target: string, quality: number) {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function targetFor(item: UploadItem, targets: Record<string, string>) {
+  return targets[item.id] ?? defaultTarget(item.category, item.sourceFormat);
+}
+
+/** Searchable, grouped format picker — Popover + Command on desktop. */
+function FormatPicker({
+  item,
+  value,
+  disabled,
+  onChange,
+}: {
+  item: UploadItem;
+  value: string;
+  disabled?: boolean;
+  onChange: (format: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const formats = categoryMeta[item.category].formats;
+  const current = formatEntry(item.category, value, item.sourceFormat);
+
+  const pickerBody = (
+    <Command>
+      <CommandInput placeholder={`Search ${categoryMeta[item.category].label.toLowerCase()} formats…`} aria-label={`Search output formats for ${item.file.name}`} />
+      <CommandList>
+        <CommandEmpty>No format matches your search.</CommandEmpty>
+        <CommandGroup heading={categoryMeta[item.category].label}>
+          {formats.map((format) => {
+            const info = formatEntry(item.category, format, item.sourceFormat);
+            return (
+              <CommandItem
+                key={format}
+                value={`${format} ${engineLabel(info.engine)}`}
+                onSelect={() => {
+                  onChange(format);
+                  setOpen(false);
+                }}
+              >
+                <span className="flex-1">{format}</span>
+                {format === item.sourceFormat ? (
+                  <Badge variant="secondary">Copy</Badge>
+                ) : info.availability === "available" ? (
+                  <Badge>Browser</Badge>
+                ) : (
+                  <Badge variant="outline">Worker queue</Badge>
+                )}
+                {format === value ? <Check aria-hidden="true" /> : null}
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+
+  const trigger = (
+    <Button
+      type="button"
+      variant="outline"
+      role="combobox"
+      aria-expanded={open}
+      aria-label={`Output format for ${item.file.name}: ${value}. ${current.availability === "available" ? engineLabel(current.engine) : `${engineLabel(current.engine)} — queued`}`}
+      disabled={disabled}
+      className="w-full justify-between font-medium"
+    >
+      <span className="truncate">{value}</span>
+      {current.availability === "available" ? (
+        <Badge>{current.engine === "same-format-copy" ? "Copy" : "Browser"}</Badge>
+      ) : (
+        <Badge variant="outline">Queue</Badge>
+      )}
+    </Button>
+  );
+
+  if (isMobile) {
+    return (
+      <>
+        {trigger}
+        <Drawer open={open} onOpenChange={setOpen}>
+          <DrawerContent>
+            <DrawerHeader>
+              <DrawerTitle>Output format for {truncateMiddle(item.file.name, 28)}</DrawerTitle>
+              <DrawerDescription>{categoryMeta[item.category].label} formats. Worker formats are queued, not converted in the browser.</DrawerDescription>
+            </DrawerHeader>
+            <div className="px-4 pb-6">{pickerBody}</div>
+          </DrawerContent>
+        </Drawer>
+      </>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent className="w-72 p-0" align="start">
+        {pickerBody}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export default function Home() {
   const [, setLocation] = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const outputsRef = useRef<OutputItem[]>([]);
+  const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [targetFormats, setTargetFormats] = useState<Record<string, string>>({});
   const [quality, setQuality] = useState<Quality>("high");
   const [isDragging, setIsDragging] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
+  const [convertingId, setConvertingId] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [outputs, setOutputs] = useState<OutputItem[]>([]);
   const [openedOutputIds, setOpenedOutputIds] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<Notice | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("convert");
+  const [zipping, setZipping] = useState(false);
+  const [zipNotice, setZipNotice] = useState<string | null>(null);
 
   const imageTargetsInBatch = uploads.some((item) => item.category === "images" && lossyFormats.includes(targetFor(item, targetFormats)));
   const step = outputs.length ? 3 : uploads.length ? 2 : 1;
   const readyCount = useMemo(() => outputs.filter((output) => output.status === "ready").length, [outputs]);
+  const readyOutputs = useMemo(() => outputs.filter((output) => output.status === "ready" && output.blob), [outputs]);
 
   outputsRef.current = outputs;
   useEffect(() => () => outputsRef.current.forEach((output) => output.url && URL.revokeObjectURL(output.url)), []);
@@ -235,14 +345,15 @@ export default function Home() {
     const room = Math.max(0, MAX_FILES - uploads.length);
     const accepted = sized.slice(0, room);
     const overflow = sized.length - accepted.length;
-    const next = accepted.map((file) => ({ id: `${file.name}-${file.lastModified}-${crypto.randomUUID()}`, file, category: detectCategory(file), sourceFormat: extension(file.name) }));
+    const next = accepted.map((file) => ({ id: `${file.name}-${file.lastModified}-${crypto.randomUUID()}`, file, category: detectCategory(file), sourceFormat: extensionOf(file.name) }));
     if (next.length) {
-    setUploads((current) => [...current, ...next]);
+      setUploads((current) => [...current, ...next]);
       setTargetFormats((current) => ({ ...current, ...Object.fromEntries(next.map((item) => [item.id, defaultTarget(item.category, item.sourceFormat)])) }));
       releaseOutputs();
       setOutputs([]);
       setOpenedOutputIds({});
       setProgress(0);
+      setZipNotice(null);
     }
     const problems = [
       oversize ? `${plural(oversize, "file")} over 100 MB ${oversize === 1 ? "was" : "were"} skipped.` : "",
@@ -267,7 +378,17 @@ export default function Home() {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDragging(false);
   };
 
+  /** Move focus to the next row (or the add button) when a focused row is removed. */
+  const focusAfterRemoval = (removedId: string) => {
+    const remaining = uploads.filter((item) => item.id !== removedId);
+    const removedIndex = uploads.findIndex((item) => item.id === removedId);
+    const next = remaining[removedIndex] ?? remaining[remaining.length - 1];
+    if (next) rowRefs.current.get(next.id)?.focus();
+    else inputRef.current?.click();
+  };
+
   const removeUpload = (id: string) => {
+    const hadFocus = document.activeElement === rowRefs.current.get(id);
     setUploads((current) => current.filter((item) => item.id !== id));
     setTargetFormats((current) => {
       const next = { ...current };
@@ -275,6 +396,7 @@ export default function Home() {
       return next;
     });
     setNotice(null);
+    if (hadFocus) requestAnimationFrame(() => focusAfterRemoval(id));
   };
 
   const markOutputDownloaded = (id: string) => {
@@ -283,55 +405,141 @@ export default function Home() {
 
   const changeTarget = (id: string, format: string) => {
     setTargetFormats((current) => ({ ...current, [id]: format }));
+    releaseOutputs();
     setOutputs([]);
     setNotice(null);
+    setZipNotice(null);
   };
 
   const applyFormatToAll = (format: string) => {
     setTargetFormats((current) => Object.fromEntries(uploads.map((item) => [item.id, categoryMeta[item.category].formats.includes(format) ? format : current[item.id] ?? defaultTarget(item.category, item.sourceFormat)])));
+    releaseOutputs();
     setOutputs([]);
     setNotice(null);
+    setZipNotice(null);
   };
 
-  const handleConvert = async () => {
+  const convertOne = async (item: UploadItem, qualityValueForRun: number): Promise<OutputItem> => {
+    const target = targetFor(item, targetFormats);
+    const out = `${baseNameOf(item.file.name)}.${target.toLowerCase()}`;
+    const info = formatEntry(item.category, target, item.sourceFormat);
+
+    if (info.engine === "same-format-copy") {
+      const copy = item.file.slice(0, item.file.size, item.file.type || "application/octet-stream");
+      return { id: item.id, name: out, size: copy.size, url: URL.createObjectURL(copy), blob: copy, status: "ready", sourceName: item.file.name, targetFormat: target };
+    }
+    if (info.engine === "browser-image") {
+      try {
+        const blob = await convertImage(item.file, target, qualityValueForRun);
+        return { id: item.id, name: out, size: blob.size, url: URL.createObjectURL(blob), blob, status: "ready", sourceName: item.file.name, targetFormat: target };
+      } catch {
+        return {
+          id: item.id,
+          name: out,
+          size: 0,
+          status: "failed",
+          sourceName: item.file.name,
+          targetFormat: target,
+          reason: `${item.sourceFormat} could not be decoded in this browser. Try a JPG, PNG, or WEBP source, or convert it with the worker queue.`,
+        };
+      }
+    }
+    return {
+      id: item.id,
+      name: out,
+      size: 0,
+      status: "queued",
+      sourceName: item.file.name,
+      targetFormat: target,
+      reason: `${categoryMeta[item.category].label} conversion to ${target} needs the ${engineLabel(info.engine).toLowerCase()} — it is queued, not converted in your browser.`,
+    };
+  };
+
+  const handleConvert = async (onlyId?: string) => {
     if (!uploads.length || isConverting) return;
-    releaseOutputs();
+    const batch = onlyId ? uploads.filter((item) => item.id === onlyId) : uploads;
+    if (!batch.length) return;
+    if (!onlyId) releaseOutputs();
     setIsConverting(true);
-    setOutputs([]);
+    setOutputs((current) => (onlyId ? current.filter((output) => output.id !== onlyId) : []));
     setNotice(null);
+    setZipNotice(null);
     setProgress(0);
     const startedAt = Date.now();
     const nextOutputs: OutputItem[] = [];
 
-    for (const [index, item] of uploads.entries()) {
-      const target = targetFor(item, targetFormats);
-      const out = `${baseName(item.file.name)}.${target.toLowerCase()}`;
-      const sourceMatchesTarget = target === item.sourceFormat;
-      if (sourceMatchesTarget) {
-        const copy = item.file.slice(0, item.file.size, item.file.type || "application/octet-stream");
-        nextOutputs.push({ id: item.id, name: out, size: copy.size, url: URL.createObjectURL(copy), status: "ready", sourceName: item.file.name, targetFormat: target });
-      } else if (item.category === "images" && imageMime[target]) {
-        try {
-          const blob = await convertImage(item.file, target, qualityValue[quality]);
-          nextOutputs.push({ id: item.id, name: out, size: blob.size, url: URL.createObjectURL(blob), status: "ready", sourceName: item.file.name, targetFormat: target });
-        } catch {
-          nextOutputs.push({ id: item.id, name: out, size: 0, status: "queued", sourceName: item.file.name, targetFormat: target, reason: `${item.sourceFormat} is recognized, but this browser needs a worker to convert it to ${target}.` });
-        }
-      } else {
-        nextOutputs.push({ id: item.id, name: out, size: 0, status: "queued", sourceName: item.file.name, targetFormat: target, reason: `${categoryMeta[item.category].label} conversion to ${target} is ready for the worker queue.` });
-      }
-      setProgress(Math.round(((index + 1) / uploads.length) * 100));
+    for (const [index, item] of batch.entries()) {
+      setConvertingId(item.id);
+      nextOutputs.push(await convertOne(item, qualityValue[quality]));
+      setProgress(Math.round(((index + 1) / batch.length) * 100));
     }
 
     await wait(Math.max(0, MIN_PROGRESS_MS - (Date.now() - startedAt)));
-    const queued = nextOutputs.filter((output) => output.status === "queued").length;
-    const ready = nextOutputs.filter((output) => output.status === "ready").length;
-    setOutputs(nextOutputs);
+    setConvertingId(null);
     setIsConverting(false);
-    if (queued) {
+
+    if (onlyId) {
+      setOutputs((current) => {
+        const merged = [...current.filter((output) => output.id !== onlyId), ...nextOutputs];
+        const order = new Map(uploads.map((item, i) => [item.id, i]));
+        return merged.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      });
+      const failed = nextOutputs.filter((output) => output.status === "failed").length;
+      const queued = nextOutputs.filter((output) => output.status === "queued").length;
+      setNotice(
+        failed
+          ? { tone: "warn", text: `${plural(failed, "file")} could not be converted. See the result below for what to try next.` }
+          : queued
+            ? { tone: "warn", text: `${plural(queued, "file")} queued for the worker. Browser-ready files in this batch are unaffected.` }
+            : { tone: "info", text: "Conversion complete. Your file is ready to download." },
+      );
+      return;
+    }
+
+    setOutputs(nextOutputs);
+    const queued = nextOutputs.filter((output) => output.status === "queued").length;
+    const failed = nextOutputs.filter((output) => output.status === "failed").length;
+    const ready = nextOutputs.filter((output) => output.status === "ready").length;
+    if (failed) {
+      setNotice({ tone: "warn", text: `${plural(ready, "file")} ready. ${plural(failed, "file")} failed — open the result to see why, then retry.` });
+    } else if (queued) {
       setNotice({ tone: ready ? "info" : "warn", text: `${plural(ready, "file")} ready to download. ${plural(queued, "file")} need the worker-backed conversion processor before they can be downloaded.` });
     } else {
       setNotice({ tone: "info", text: "Conversion complete. Every file has a downloadable result." });
+    }
+  };
+
+  const downloadZip = async () => {
+    if (!readyOutputs.length || zipping) return;
+    setZipping(true);
+    setZipNotice(null);
+    try {
+      const zip = new JSZip();
+      const used = new Map<string, number>();
+      for (const output of readyOutputs) {
+        let name = output.name;
+        const count = used.get(name) ?? 0;
+        if (count > 0) {
+          const dot = name.lastIndexOf(".");
+          name = dot > 0 ? `${name.slice(0, dot)} (${count + 1})${name.slice(dot)}` : `${name} (${count + 1})`;
+        }
+        used.set(output.name, count + 1);
+        zip.file(name, output.blob!);
+      }
+      const blob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "convertio-results.zip";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setZipNotice(`Downloaded ${plural(readyOutputs.length, "file")} as convertio-results.zip.`);
+    } catch {
+      setZipNotice("The ZIP could not be created in this browser. Download each file individually instead.");
+    } finally {
+      setZipping(false);
     }
   };
 
@@ -343,11 +551,22 @@ export default function Home() {
     setOpenedOutputIds({});
     setProgress(0);
     setNotice(null);
+    setZipNotice(null);
   };
 
   const resultsTitle = readyCount === outputs.length ? "Your files are ready." : readyCount ? "Some files are ready." : "Your files are queued.";
   const convertLabel = isConverting ? "Converting" : uploads.length ? `Convert ${plural(uploads.length, "file")}` : "Convert files";
   const steps = ["Upload", "Choose format", "Download"];
+  const presetFormats = Array.from(new Set(CATEGORIES.flatMap((category) => categoryMeta[category].formats))).slice(0, 24);
+
+  const itemStatus = (item: UploadItem): { mark: "pending" | "running" | "done" | "failed"; label: string } => {
+    if (convertingId === item.id) return { mark: "running", label: `Converting to ${targetFor(item, targetFormats)}` };
+    const output = outputs.find((entry) => entry.id === item.id);
+    if (output?.status === "ready") return { mark: "done", label: "Ready" };
+    if (output?.status === "failed") return { mark: "failed", label: "Failed" };
+    if (output?.status === "queued") return { mark: "pending", label: "Queued for worker" };
+    return { mark: "pending", label: "Ready to convert" };
+  };
 
   return (
     <main className="convert-app">
@@ -358,7 +577,9 @@ export default function Home() {
             {navItems.map((item) => <a key={item.id} href={`#${item.id}`} className={activeSection === item.id ? "is-active" : ""} aria-current={activeSection === item.id ? "location" : undefined}>{item.label}</a>)}
           </nav>
           <div className="convert-header__actions">
-            <button className="header-signin" type="button" onClick={() => setLocation("/login")}><LogIn size={15} aria-hidden="true" /> Sign in</button>
+            <Button type="button" className="header-signin" data-shadcn onClick={() => setLocation("/login")}>
+              <LogIn data-icon="inline-start" aria-hidden="true" /> Sign in
+            </Button>
             <button className="mobile-menu" type="button" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="mobile-nav" onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={19} /> : <Menu size={19} />}</button>
           </div>
         </div>
@@ -386,101 +607,278 @@ export default function Home() {
           })}
         </ol>
 
-        <div className="workspace-card">
-          <div className="workspace-card__header">
-            <h2>What would you like to convert?</h2>
-            <span className="workspace-count">{uploads.length ? `${plural(uploads.length, "file")} selected` : `Up to ${MAX_FILES} files`}</span>
+        <Card className="workspace-card">
+          <SpotlightCard
+            theme="light"
+            spotlightColor="var(--lime)"
+            intensity={0.35}
+            spotlightSize={260}
+            softness={0.85}
+            borderGlow={0.7}
+            proximity={0}
+            className="spotlight-shell !rounded-none !p-0 !shadow-none"
+            style={{ background: "transparent", boxShadow: "none" }}
+          >
+            <CardHeader className="workspace-card__header !p-0">
+              <CardTitle><h2 className="contents">What would you like to convert?</h2></CardTitle>
+              <span className="workspace-count" aria-live="polite">{uploads.length ? `${plural(uploads.length, "file")} selected` : `Up to ${MAX_FILES} files`}</span>
+            </CardHeader>
+            <CardDescription className="sr-only">Upload up to {MAX_FILES} files, choose an output format beside each one, convert, and download.</CardDescription>
+
+            <CardContent className="!p-0">
+              <div className={`drop-zone ${isDragging ? "is-dragging" : ""} ${uploads.length ? "has-files" : ""}`} aria-busy={isConverting} onDragOver={(event) => { event.preventDefault(); if (!isConverting) setIsDragging(true); }} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+                <input ref={inputRef} type="file" multiple onChange={handleInput} className="sr-only" tabIndex={-1} aria-hidden="true" />
+                {uploads.length === 0 ? (
+                  <>
+                    <div className="drop-zone__icon"><UploadCloud size={25} aria-hidden="true" /></div>
+                    <h3>Drop your files here</h3>
+                    <p>or <button type="button" onClick={() => inputRef.current?.click()}>browse from your device</button></p>
+                    <span className="drop-zone__hint">Max 100 MB per file <span aria-hidden="true">•</span> Images, audio, archives, text, video and more</span>
+                  </>
+                ) : (
+                  <ul className="file-list">
+                    {uploads.map((item) => {
+                      const Icon = categoryIcon[item.category];
+                      const selectedTarget = targetFor(item, targetFormats);
+                      const status = itemStatus(item);
+                      const output = outputs.find((entry) => entry.id === item.id);
+                      return (
+                        <li
+                          className="file-row"
+                          key={item.id}
+                          tabIndex={0}
+                          ref={(node) => {
+                            if (node) rowRefs.current.set(item.id, node);
+                            else rowRefs.current.delete(item.id);
+                          }}
+                          aria-label={`${item.file.name}, ${status.label}`}
+                        >
+                          <div className="file-row__icon"><Icon size={18} aria-hidden="true" /></div>
+                          <div className="file-row__name">
+                            <strong title={item.file.name}>{truncateMiddle(item.file.name)}</strong>
+                            <span className="file-row__meta">
+                              <span>{item.sourceFormat} <i aria-hidden="true">•</i> {formatBytes(item.file.size)} <i aria-hidden="true">•</i> {categoryMeta[item.category].label}</span>
+                              <span className="file-row__status">
+                                <StatusMark status={status.mark} size={16} strokeWidth={2} strike={false} color="var(--lime-ink)" doneColor="var(--lime-ink)" errorColor="var(--danger)" aria-hidden="true" />
+                                {status.label}
+                              </span>
+                            </span>
+                          </div>
+                          <div className="file-row__target">
+                            <label htmlFor={`target-${item.id}`}>Output</label>
+                            <div id={`target-${item.id}`}>
+                              <FormatPicker item={item} value={selectedTarget} disabled={isConverting} onChange={(format) => changeTarget(item.id, format)} />
+                            </div>
+                          </div>
+                          {output?.status === "failed" ? (
+                            <Button type="button" variant="outline" size="sm" onClick={() => handleConvert(item.id)} disabled={isConverting} aria-label={`Retry converting ${item.file.name}`}>
+                              <RotateCcw data-icon="inline-start" aria-hidden="true" /> Retry
+                            </Button>
+                          ) : null}
+                          <button className="file-row__remove" type="button" onClick={() => removeUpload(item.id)} disabled={isConverting} aria-label={`Remove ${item.file.name}`}><X size={16} /></button>
+                        </li>
+                      );
+                    })}
+                    <li className="file-list__footer">
+                      <Button type="button" variant="link" className="add-more !p-0" onClick={() => inputRef.current?.click()} disabled={isConverting || uploads.length >= MAX_FILES}>
+                        <Plus data-icon="inline-start" aria-hidden="true" /> {uploads.length >= MAX_FILES ? "Batch is full" : "Add more files"}
+                      </Button>
+                      <span className="batch-tip">Each row has its own output format.</span>
+                    </li>
+                  </ul>
+                )}
+              </div>
+
+              <FieldGroup className="conversion-options !gap-0">
+                <Field>
+                  <FieldLabel>Per-file output formats</FieldLabel>
+                  <p className="option-note">Choose a different target in every row. Mixed batches are supported without splitting the upload.</p>
+                  <div className="format-actions">
+                    <span className="format-actions__label" id="preset-label">Apply to compatible files</span>
+                    <Select
+                      disabled={!uploads.length || isConverting}
+                      onValueChange={(format) => format && applyFormatToAll(format)}
+                    >
+                      <SelectTrigger aria-labelledby="preset-label" aria-label="Apply one output format to compatible files" className="w-[190px]">
+                        <SelectValue placeholder="Choose preset…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectLabel>Output formats</SelectLabel>
+                          {presetFormats.map((format) => <SelectItem key={format} value={format}>{format}</SelectItem>)}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="quality">Image quality</FieldLabel>
+                  <ToggleGroup
+                    id="quality"
+                    type="single"
+                    value={quality}
+                    onValueChange={(value) => value && setQuality(value as Quality)}
+                    disabled={!imageTargetsInBatch || isConverting}
+                    aria-label="Image quality"
+                    variant="outline"
+                  >
+                    {(Object.keys(qualityLabel) as Quality[]).map((key) => (
+                      <ToggleGroupItem key={key} value={key}>{qualityLabel[key]}</ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                  <small>{imageTargetsInBatch ? "Applies to JPG and WEBP image outputs." : "Quality applies when a file is converted to JPG or WEBP."}</small>
+                </Field>
+              </FieldGroup>
+
+              {isConverting && (
+                <div className="progress-box" role="status" aria-live="polite">
+                  <div className="progress-box__top">
+                    <span><LoaderCircle size={16} className="spin" aria-hidden="true" /> Converting your files</span>
+                    <b>{progress}%</b>
+                  </div>
+                  <Progress value={progress} aria-label="Conversion progress" className="mt-3" />
+                  <p>{plural(Math.round((progress / 100) * uploads.length), "file")} of {uploads.length} done</p>
+                </div>
+              )}
+            </CardContent>
+
+            <CardFooter className="workspace-card__footer !p-0">
+              <Button type="button" variant="ghost" onClick={clearAll} disabled={(!uploads.length && !outputs.length) || isConverting}>Clear all</Button>
+              <Button type="button" className="convert-button" data-shadcn onClick={() => handleConvert()} disabled={!uploads.length || isConverting} aria-busy={isConverting}>
+                <span>{convertLabel}</span>
+                {isConverting ? <Spinner data-icon="inline-end" aria-hidden="true" /> : <ArrowRight data-icon="inline-end" aria-hidden="true" />}
+              </Button>
+            </CardFooter>
+          </SpotlightCard>
+        </Card>
+
+        {notice && (
+          <div className="mt-4" role="status" aria-live="polite">
+            <Alert variant={notice.tone === "warn" ? "destructive" : "default"}>
+              {notice.tone === "warn" ? <AlertCircle aria-hidden="true" /> : <Check aria-hidden="true" />}
+              <AlertTitle>{notice.tone === "warn" ? "Heads up" : "Done"}</AlertTitle>
+              <AlertDescription>{notice.text}</AlertDescription>
+            </Alert>
           </div>
-          <div className={`drop-zone ${isDragging ? "is-dragging" : ""} ${uploads.length ? "has-files" : ""}`} aria-busy={isConverting} onDragOver={(event) => { event.preventDefault(); if (!isConverting) setIsDragging(true); }} onDragLeave={handleDragLeave} onDrop={handleDrop}>
-            <input ref={inputRef} type="file" multiple onChange={handleInput} className="sr-only" tabIndex={-1} aria-hidden="true" />
-            {uploads.length === 0 ? (
-              <>
-                <div className="drop-zone__icon"><UploadCloud size={25} aria-hidden="true" /></div>
-                <h3>Drop your files here</h3>
-                <p>or <button type="button" onClick={() => inputRef.current?.click()}>browse from your device</button></p>
-                <span className="drop-zone__hint">Max 100 MB per file <span aria-hidden="true">•</span> Images, audio, archives, text, video and more</span>
-              </>
-            ) : (
-              <ul className="file-list">
-                {uploads.map((item) => {
-                  const Icon = categoryMeta[item.category].icon;
-                  const selectedTarget = targetFor(item, targetFormats);
+        )}
+
+        {outputs.length > 0 && (
+          <Card className="results-card mt-5">
+            <div ref={resultsRef} tabIndex={-1} aria-labelledby="results-title">
+            <CardHeader className="results-card__header !p-0">
+              <CardTitle><h2 id="results-title" className="contents">{resultsTitle}</h2></CardTitle>
+              {readyCount > 0 && <span className="results-check"><Check size={15} aria-hidden="true" /> {readyCount} ready</span>}
+            </CardHeader>
+            <CardDescription className="sr-only">Converted files with individual download actions.</CardDescription>
+            <CardContent className="!p-0">
+              <ul className="result-list">
+                {outputs.map((output, index) => {
+                  const markStatus = output.status === "ready" ? "done" : output.status === "failed" ? "failed" : "pending";
                   return (
-                    <li className="file-row" key={item.id}>
-                      <div className="file-row__icon"><Icon size={18} aria-hidden="true" /></div>
-                      <div className="file-row__name"><strong title={item.file.name}>{item.file.name}</strong><span>{item.sourceFormat} <i aria-hidden="true">•</i> {formatBytes(item.file.size)} <i aria-hidden="true">•</i> {categoryMeta[item.category].label}</span></div>
-                      <div className="file-row__target">
-                        <label htmlFor={`target-${item.id}`}>Output</label>
-                        <div className="select-wrap select-wrap--compact">
-                          <select id={`target-${item.id}`} value={selectedTarget} onChange={(event) => changeTarget(item.id, event.target.value)} disabled={isConverting} aria-label={`Output format for ${item.file.name}`}>
-                            {categoryMeta[item.category].formats.map((format) => <option key={format} value={format}>{format}</option>)}
-                          </select>
-                          <ChevronDown size={14} aria-hidden="true" />
-                        </div>
+                    <li className={`result-row is-${output.status}`} key={output.id} style={{ ["--i" as string]: index }}>
+                      <div className="result-row__icon">
+                        <StatusMark status={markStatus} size={18} strokeWidth={2} strike={false} color="var(--lime-ink)" doneColor="var(--lime-ink)" errorColor="var(--danger)" aria-hidden="true" />
                       </div>
-                      <button className="file-row__remove" type="button" onClick={() => removeUpload(item.id)} disabled={isConverting} aria-label={`Remove ${item.file.name}`}><X size={16} /></button>
+                      <div className="result-row__name">
+                        <strong title={output.name}>{truncateMiddle(output.name)}</strong>
+                        <span className="result-row__status">
+                          {output.status === "ready" ? `${formatBytes(output.size)} • ${output.targetFormat} output from ${output.sourceName}` : output.reason}
+                        </span>
+                      </div>
+                      {output.status === "failed" ? (
+                        <Button type="button" variant="outline" size="sm" onClick={() => handleConvert(output.id)} disabled={isConverting} aria-label={`Retry converting ${output.sourceName}`}>
+                          <RotateCcw data-icon="inline-start" aria-hidden="true" /> Retry
+                        </Button>
+                      ) : output.url ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="download-button"
+                          onClick={() => {
+                            markOutputDownloaded(output.id);
+                            const link = document.createElement("a");
+                            link.href = output.url!;
+                            link.download = output.name;
+                            document.body.appendChild(link);
+                            link.click();
+                            link.remove();
+                          }}
+                          aria-label={`Download ${output.name}`}
+                        >
+                          {openedOutputIds[output.id] ? <ExternalLink data-icon="inline-start" aria-hidden="true" /> : <ArrowDownToLine data-icon="inline-start" aria-hidden="true" />}
+                          {openedOutputIds[output.id] ? "Download again" : "Download"}
+                        </Button>
+                      ) : (
+                        <span className="queued-label"><Clock3 size={13} aria-hidden="true" /> Worker queue</span>
+                      )}
                     </li>
                   );
                 })}
-                <li className="file-list__footer"><button className="add-more" type="button" onClick={() => inputRef.current?.click()} disabled={isConverting || uploads.length >= MAX_FILES}><Plus size={15} aria-hidden="true" /> {uploads.length >= MAX_FILES ? "Batch is full" : "Add more files"}</button><span className="batch-tip">Each row has its own output format.</span></li>
               </ul>
-            )}
-          </div>
-
-          <div className="conversion-options">
-            <div className="option-group">
-              <label>Per-file output formats</label>
-              <p className="option-note">Choose a different target in every row. Mixed batches are supported without splitting the upload.</p>
-              <div className="format-actions">
-                <span className="format-actions__label">Apply to compatible files</span>
-                <div className="select-wrap select-wrap--small">
-                  <select defaultValue="" onChange={(event) => { if (event.target.value) applyFormatToAll(event.target.value); event.target.value = ""; }} disabled={!uploads.length || isConverting} aria-label="Apply one output format to compatible files">
-                    <option value="">Choose preset…</option>
-                    {Array.from(new Set(Object.values(categoryMeta).flatMap((meta) => meta.formats))).slice(0, 16).map((format) => <option key={format} value={format}>{format}</option>)}
-                  </select>
-                  <ChevronDown size={15} aria-hidden="true" />
+              {readyOutputs.length > 1 && (
+                <div className="batch-actions mt-5">
+                  <Button type="button" onClick={downloadZip} disabled={zipping || isConverting} aria-busy={zipping}>
+                    {zipping ? <Spinner data-icon="inline-start" aria-hidden="true" /> : <ArrowDownToLine data-icon="inline-start" aria-hidden="true" />}
+                    {zipping ? "Preparing ZIP…" : `Download all ${readyOutputs.length} as ZIP`}
+                  </Button>
+                  <span className="text-sm text-muted-foreground">Only ready files are included. Queued files stay out until a worker converts them.</span>
                 </div>
-              </div>
+              )}
+              {zipNotice && <p className="mt-3 text-sm" role="status" aria-live="polite">{zipNotice}</p>}
+            </CardContent>
             </div>
-            <div className="option-group">
-              <label htmlFor="quality">Image quality</label>
-              <div className="select-wrap">
-                <select id="quality" value={quality} onChange={(event) => setQuality(event.target.value as Quality)} disabled={!imageTargetsInBatch || isConverting}>{(Object.keys(qualityLabel) as Quality[]).map((key) => <option key={key} value={key}>{qualityLabel[key]}</option>)}</select>
-                <ChevronDown size={17} aria-hidden="true" />
-              </div>
-              <small>{imageTargetsInBatch ? "Applies to JPG and WEBP image outputs." : "Quality applies when a file is converted to JPG or WEBP."}</small>
-            </div>
+          </Card>
+        )}
+
+        {uploads.length === 0 && outputs.length === 0 && (
+          <div className="mt-5">
+            <Empty className="border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><UploadCloud aria-hidden="true" /></EmptyMedia>
+                <EmptyTitle>No files yet</EmptyTitle>
+                <EmptyDescription>Drop files above or browse from your device. Each file gets its own output format, status, and download.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button type="button" onClick={() => inputRef.current?.click()}>
+                  <Plus data-icon="inline-start" aria-hidden="true" /> Browse files
+                </Button>
+              </EmptyContent>
+            </Empty>
           </div>
-
-          {isConverting && <div className="progress-box"><div className="progress-box__top"><span><LoaderCircle size={16} className="spin" aria-hidden="true" /> Converting your files</span><b>{progress}%</b></div><div className="progress-track" role="progressbar" aria-label="Conversion progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ transform: `scaleX(${progress / 100})` }} /></div><p>{plural(Math.round((progress / 100) * uploads.length), "file")} of {uploads.length} done</p></div>}
-          <div className="workspace-card__footer">
-            <button className="clear-button" type="button" onClick={clearAll} disabled={(!uploads.length && !outputs.length) || isConverting}>Clear all</button>
-            <button className="convert-button" type="button" onClick={handleConvert} disabled={!uploads.length || isConverting}><span>{convertLabel}</span>{isConverting ? <LoaderCircle size={18} className="spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}</button>
-          </div>
-        </div>
-
-        <div role="status" aria-live="polite">{notice && <div className={`notice-box notice-box--${notice.tone}`}>{notice.tone === "warn" ? <AlertCircle size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}<span>{notice.text}</span></div>}</div>
-
-        {outputs.length > 0 && <div className="results-card" ref={resultsRef} tabIndex={-1} aria-labelledby="results-title">
-          <div className="results-card__header"><h2 id="results-title">{resultsTitle}</h2>{readyCount > 0 && <span className="results-check"><Check size={15} aria-hidden="true" /> {readyCount} ready</span>}</div>
-          <ul className="result-list">
-            {outputs.map((output, index) => <li className={`result-row is-${output.status}`} key={output.id} style={{ ["--i" as string]: index }}>
-              <div className="result-row__icon">{output.status === "ready" ? <Check size={18} aria-hidden="true" /> : output.status === "queued" ? <Clock3 size={18} aria-hidden="true" /> : <AlertCircle size={18} aria-hidden="true" />}</div>
-              <div className="result-row__name"><strong title={output.name}>{output.name}</strong><span>{output.status === "ready" ? `${formatBytes(output.size)} • ${output.targetFormat} output from ${output.sourceName}` : output.reason}</span></div>
-              {output.url ? <a className={`download-button ${openedOutputIds[output.id] ? "is-open" : ""}`} href={output.url} download={openedOutputIds[output.id] ? undefined : output.name} target={openedOutputIds[output.id] ? "_blank" : undefined} rel={openedOutputIds[output.id] ? "noreferrer" : undefined} onClick={() => markOutputDownloaded(output.id)} aria-label={`${openedOutputIds[output.id] ? "Open" : "Download"} ${output.name}`}>{openedOutputIds[output.id] ? <ExternalLink size={16} aria-hidden="true" /> : <ArrowDownToLine size={16} aria-hidden="true" />} {openedOutputIds[output.id] ? "Open" : "Download"}</a> : <span className="queued-label">Worker queue</span>}
-            </li>)}
-          </ul>
-        </div>}
+        )}
       </section>
 
       <section id="formats" className="formats-section convert-container">
-        <div className="formats-heading"><div><h2>One workspace.<br /><em>{CATALOG_FORMAT_COUNT}+ formats.</em></h2><p>Browse a broader catalog across images, audio, archives, text, video, and more. Every imported file keeps its own output choice.</p></div><span className="catalog-badge">{CATALOG_FORMAT_COUNT} formats in catalog</span></div>
-        <div className="category-grid">{(Object.entries(categoryMeta) as [Category, CategoryMeta][]).map(([key, meta]) => { const Icon = meta.icon; return <article className="category-card" key={key}><Icon size={19} aria-hidden="true" /><h3>{meta.label}</h3><p>{meta.formats.slice(0, 9).join("  /  ")}</p><span className="category-card__more">{meta.formats.length - 9} more formats</span></article>; })}</div>
+        <div className="formats-heading">
+          <div>
+            <h2>One workspace.<br /><em>{CATALOG_FORMATS.length} formats in the catalog.</em></h2>
+            <p>Browse the full catalog across images, audio, archives, text, video, and more. Only {BROWSER_SUPPORTED_FORMATS.length} outputs convert in your browser today — {BROWSER_SUPPORTED_FORMATS.join(", ")} — plus same-format copies. Everything else queues honestly for a worker.</p>
+          </div>
+          <span className="catalog-badge">{CATALOG_FORMATS.length} formats in catalog</span>
+        </div>
+        <div className="category-grid">
+          {(Object.entries(categoryMeta) as [Category, CategoryMeta][]).map(([key, meta]) => {
+            const Icon = categoryIcon[key];
+            const browserCount = meta.formats.filter((format) => BROWSER_IMAGE_OUTPUTS.has(format)).length;
+            return (
+              <article className="category-card" key={key}>
+                <Icon size={19} aria-hidden="true" />
+                <h3>{meta.label}</h3>
+                <p>{meta.formats.slice(0, 9).join("  /  ")}</p>
+                <span className="category-card__more">
+                  {meta.formats.length - 9} more formats
+                  {browserCount > 0 ? ` • ${browserCount} in-browser` : " • worker queue"}
+                </span>
+              </article>
+            );
+          })}
+        </div>
       </section>
 
       <section id="how-it-works" className="how-section convert-container">
         <div className="how-section__copy"><h2>Less friction.<br /><em>More done.</em></h2><p>Convert.io keeps file compatibility out of your way. Import a mixed batch, set the output beside each file, then download every result that is ready.</p></div>
-        <ol className="how-steps"><li><span>01</span><b>Upload</b><p>Drop one file or a batch into the workspace.</p></li><li><span>02</span><b>Choose per file</b><p>Set a specific target format beside every imported file.</p></li><li><span>03</span><b>Download</b><p>Get browser-ready outputs now and clear worker-queued items at a glance.</p></li></ol>
+        <ol className="how-steps"><li><span>01</span><b>Upload</b><p>Drop one file or a batch into the workspace.</p></li><li><span>02</span><b>Choose per file</b><p>Set a specific target format beside every imported file.</p></li><li><span>03</span><b>Download</b><p>Get browser-ready outputs now, download them singly or as a ZIP, and see worker-queued items at a glance.</p></li></ol>
       </section>
 
       <footer className="convert-footer convert-container"><Logo /><span>Convert.io / file compatibility, simplified.</span><span>Private by default <span className="footer-lime" aria-hidden="true">•</span> 2026</span></footer>
