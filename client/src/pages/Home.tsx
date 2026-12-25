@@ -14,6 +14,7 @@ import {
   ExternalLink,
   LoaderCircle,
   LogIn,
+  type LucideIcon,
   Menu,
   Plus,
   RotateCcw,
@@ -24,6 +25,8 @@ import {
 import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import JSZip from "jszip";
+import CountUp from "@/components/CountUp";
+import FormatCarousel from "@/components/FormatCarousel";
 import Logo from "@/components/Logo";
 import SpotlightCard from "@/components/SpotlightCard";
 import StatusMark from "@/components/StatusMark";
@@ -62,9 +65,9 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/useMobile";
+import { useScrollReveal } from "@/hooks/useScrollReveal";
 import {
   baseNameOf,
-  BROWSER_IMAGE_OUTPUTS,
   BROWSER_SUPPORTED_FORMATS,
   CATALOG_FORMATS,
   CATEGORIES,
@@ -76,7 +79,6 @@ import {
   formatEntry,
   IMAGE_MIME,
   type Category,
-  type CategoryMeta,
 } from "@/lib/formats";
 
 type UploadItem = { id: string; file: File; category: Category; sourceFormat: string };
@@ -99,7 +101,7 @@ const MAX_FILES = 10;
 const MAX_BYTES = 100 * 1024 * 1024;
 const MIN_PROGRESS_MS = 350;
 
-const categoryIcon: Record<Category, typeof FileImage> = {
+const categoryIcon: Record<Category, LucideIcon> = {
   images: FileImage,
   documents: FileText,
   audio: FileAudio2,
@@ -285,6 +287,7 @@ function FormatPicker({
 
 export default function Home() {
   const [, setLocation] = useLocation();
+  useScrollReveal();
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const outputsRef = useRef<OutputItem[]>([]);
@@ -870,35 +873,22 @@ export default function Home() {
       </section>
 
       <section id="formats" className="formats-section convert-container">
-        <div className="formats-heading">
-          <div>
-            <h2>One workspace.<br /><em>{CATALOG_FORMATS.length} formats in the catalog.</em></h2>
-            <p>Browse the full catalog across images, audio, archives, text, video, and more. Only {BROWSER_SUPPORTED_FORMATS.length} outputs convert in your browser today — {BROWSER_SUPPORTED_FORMATS.join(", ")} — plus same-format copies. Everything else queues honestly for a worker.</p>
+        <div className="formats-layout">
+          <div className="formats-heading" data-reveal="">
+            <div>
+              <h2>One workspace.<br /><em><CountUp value={CATALOG_FORMATS.length} /> formats in the catalog.</em></h2>
+              <p>Browse the full catalog across images, audio, archives, text, video, and more. Only {BROWSER_SUPPORTED_FORMATS.length} outputs convert in your browser today — {BROWSER_SUPPORTED_FORMATS.join(", ")} — plus same-format copies. Everything else queues honestly for a worker.</p>
+            </div>
           </div>
-          <span className="catalog-badge">{CATALOG_FORMATS.length} formats in catalog</span>
-        </div>
-        <div className="category-grid">
-          {(Object.entries(categoryMeta) as [Category, CategoryMeta][]).map(([key, meta]) => {
-            const Icon = categoryIcon[key];
-            const browserCount = meta.formats.filter((format) => BROWSER_IMAGE_OUTPUTS.has(format)).length;
-            return (
-              <article className="category-card" key={key}>
-                <Icon size={19} aria-hidden="true" />
-                <h3>{meta.label}</h3>
-                <p>{meta.formats.slice(0, 9).join("  /  ")}</p>
-                <span className="category-card__more">
-                  {meta.formats.length - 9} more formats
-                  {browserCount > 0 ? ` • ${browserCount} in-browser` : " • worker queue"}
-                </span>
-              </article>
-            );
-          })}
+          <div data-reveal="">
+            <FormatCarousel icons={categoryIcon} />
+          </div>
         </div>
       </section>
 
       <section id="how-it-works" className="how-section convert-container">
-        <div className="how-section__copy"><h2>Less friction.<br /><em>More done.</em></h2><p>Convert.io keeps file compatibility out of your way. Import a mixed batch, set the output beside each file, then download every result that is ready.</p></div>
-        <ol className="how-steps"><li><span>01</span><b>Upload</b><p>Drop one file or a batch into the workspace.</p></li><li><span>02</span><b>Choose per file</b><p>Set a specific target format beside every imported file.</p></li><li><span>03</span><b>Download</b><p>Get browser-ready outputs now, download them singly or as a ZIP, and see worker-queued items at a glance.</p></li></ol>
+        <div className="how-section__copy" data-reveal=""><h2>Less friction.<br /><em>More done.</em></h2><p>Convert.io keeps file compatibility out of your way. Import a mixed batch, set the output beside each file, then download every result that is ready.</p></div>
+        <ol className="how-steps" data-reveal=""><li><span>01</span><b>Upload</b><p>Drop one file or a batch into the workspace.</p></li><li><span>02</span><b>Choose per file</b><p>Set a specific target format beside every imported file.</p></li><li><span>03</span><b>Download</b><p>Get browser-ready outputs now, download them singly or as a ZIP, and see worker-queued items at a glance.</p></li></ol>
       </section>
 
       <footer className="convert-footer convert-container"><Logo /><span>Convert.io / file compatibility, simplified.</span><span>Private by default <span className="footer-lime" aria-hidden="true">•</span> 2026</span></footer>
