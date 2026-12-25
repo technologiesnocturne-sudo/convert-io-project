@@ -147,6 +147,20 @@ visible by default so failed animations never blank a section. Never
 animate the upload zone/file list on scroll; no scroll hijacking; no
 cursor effects on touch.
 
+### Landing sections (owner request, 2026-12-25)
+
+- Catalog count counts up once when first seen (ease-in, 1.8s). It always
+  ends on the registry's `CATALOG_FORMATS.length`.
+- Every file type sits on a half wheel at the right edge of the Formats
+  section, one card per category, turning clockwise; cards lean with the rim
+  and shrink toward the back. At 900px and below, the cards instead glide left
+  to right. Pauses on hover and with the pause button; a still grid under
+  reduced motion. Cards have no border, shadow or separate fill. The section
+  heading is 30–40px.
+- Formats and How it works reveal on scroll with a deliberate **ease-in**
+  (700ms) to build suspense. This is an exception to the ease-out default.
+  Never applies to the upload zone or file list.
+
 ### React Bits (pinned by spec §10G — exactly two)
 
 | Component | Use | Dependency | Rules applied |
